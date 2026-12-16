@@ -29,11 +29,7 @@ data/
 
 ### Pela interface (chat)
 
-No Windows, dê dois cliques em **`Abrir agente.bat`**. Em qualquer sistema:
-
-```bash
-streamlit run app.py
-```
+No Windows, dê dois cliques em **`Abrir agente.bat`**. 
 
 Abre no navegador um chat:
 - o assistente pede o **e-mail corporativo** e identifica a pessoa e a área pelo cadastro;
