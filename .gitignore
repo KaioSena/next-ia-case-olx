@@ -1,0 +1,14 @@
+# base do case: não publicar (README explica onde colocar)
+data/
+*.zip
+# saídas grandes e intermediárias (são geradas pelo pipeline)
+results/tratados/
+results/*.pkl
+results/base_consolidada.csv
+results/log_alteracoes.xlsx
+# ambiente
+__pycache__/
+.venv/
+.env
+.pytest_cache/
+pytest-cache-files-*/

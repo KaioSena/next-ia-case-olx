@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Tratamento da base de comprovantes</title>
+<style>
+:root{--fg:#1f1e1d;--mut:#6b6a66;--bg:#faf9f5;--pan:#fff;--ln:#e6e3da;--c:#c96442;--s:#d4a017}
+@media (prefers-color-scheme:dark){:root{--fg:#f0eee6;--mut:#a6a39a;--bg:#1f1e1d;--pan:#2a2927;--ln:#3a3935}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,-apple-system,Segoe UI,sans-serif}
+.w{max-width:1040px;margin:0 auto;padding:32px 20px;display:flex;flex-direction:column;gap:20px}
+h1{font:400 28px/1.2 Georgia,serif;margin:0}.lead{color:var(--mut);margin:6px 0 0}.lead b{color:var(--fg)}
+.k{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:14px}.d{display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;align-items:start}
+.c{background:var(--pan);border:1px solid var(--ln);border-radius:10px;padding:20px;min-width:0}
+.kl{font-size:13px;color:var(--mut)}.kv{font:400 30px Georgia,serif;margin-top:4px}.kn{font-size:13px;color:var(--mut);margin-top:4px}
+h2{font-size:17px;font-weight:600;margin:0 0 4px}.sub,.nota{font-size:13px;color:var(--mut);margin:0 0 14px}.nota strong{color:var(--fg)}
+.b{display:grid;grid-template-columns:minmax(110px,42%) 1fr 56px;gap:8px;align-items:center;margin:7px 0;font-size:13px}.l{color:var(--mut);text-align:right}
+.t{height:20px}.f{display:block;height:100%;border-radius:3px}.v{font-variant-numeric:tabular-nums}
+.i{display:grid;grid-template-columns:minmax(120px,200px) 1fr;gap:14px;padding:10px 0;border-bottom:1px solid var(--ln)}.i:last-child{border:0}
+.i h3{font-size:15px;margin:0}.i h3 span{font-weight:400;color:var(--mut)}.i p{margin:0;color:var(--mut)}
+footer{font-size:12px;color:var(--mut)}
+@media (max-width:560px){.i{grid-template-columns:1fr;gap:2px}}
+</style></head><body><div class="w">
+<header><h1>O que foi corrigido e sinalizado na base de comprovantes</h1>
+<p class="lead"><b>16.830</b> correções em <b>175</b> arquivos (Excel, TXT e XML). Os campos mais corrigidos foram <b>fornecedor, centro de custo e cnpj</b>. Outros <b>4.301</b> dados ficaram sinalizados por não serem coerentes com as referências do case.</p></header>
+<section class="k">
+<div class="c"><div class="kl">Correções</div><div class="kv">16.830</div><div class="kn">valores trocados por um valor corrigido, com o original guardado no log</div></div>
+<div class="c"><div class="kl">Sinalizações</div><div class="kv">4.301</div><div class="kn">dados sem coerência com as referências informadas; mantidos como estão, para conferência</div></div>
+</section>
+<div class="d">
+<section class="c"><h2>Correções por campo</h2><p class="sub">Onde a base mais precisou de correção.</p>
+<div class="b"><span class="l">Fornecedor</span><span class="t"><span class="f" style="width:100.0%;background:var(--c)"></span></span><span class="v">5.591</span></div>
+<div class="b"><span class="l">Centro de custo</span><span class="t"><span class="f" style="width:81.2%;background:var(--c)"></span></span><span class="v">4.541</span></div>
+<div class="b"><span class="l">CNPJ</span><span class="t"><span class="f" style="width:67.5%;background:var(--c)"></span></span><span class="v">3.773</span></div>
+<div class="b"><span class="l">Data</span><span class="t"><span class="f" style="width:39.3%;background:var(--c)"></span></span><span class="v">2.199</span></div>
+<div class="b"><span class="l">Valor</span><span class="t"><span class="f" style="width:8.1%;background:var(--c)"></span></span><span class="v">454</span></div>
+<div class="b"><span class="l">Estrutura dos arquivos</span><span class="t"><span class="f" style="width:3.2%;background:var(--c)"></span></span><span class="v">179</span></div>
+<div class="b"><span class="l">Ajustes de arquivo</span><span class="t"><span class="f" style="width:1.7%;background:var(--c)"></span></span><span class="v">93</span></div></section>
+<section class="c"><h2>Sinalizações por motivo</h2><p class="nota">Uma sinalização marca um dado que <strong>não é coerente com os dados informados no case</strong>: o cadastro de fornecedores e de centros de custo, a política de atendimento e o dicionário de layouts. Quando não havia como corrigir com segurança a partir dessas referências, o valor original foi mantido e o registro ficou marcado para conferência.</p>
+<div class="b"><span class="l">Valor vazio, zerado ou suspeito</span><span class="t"><span class="f" style="width:100.0%;background:var(--s)"></span></span><span class="v">1.887</span></div>
+<div class="b"><span class="l">Fornecedor fora do cadastro</span><span class="t"><span class="f" style="width:67.0%;background:var(--s)"></span></span><span class="v">1.265</span></div>
+<div class="b"><span class="l">Protocolo vazio</span><span class="t"><span class="f" style="width:50.3%;background:var(--s)"></span></span><span class="v">950</span></div>
+<div class="b"><span class="l">Registro incompleto</span><span class="t"><span class="f" style="width:3.4%;background:var(--s)"></span></span><span class="v">65</span></div>
+<div class="b"><span class="l">Data sem como deduzir</span><span class="t"><span class="f" style="width:2.6%;background:var(--s)"></span></span><span class="v">50</span></div>
+<div class="b"><span class="l">CNPJ sem correspondência</span><span class="t"><span class="f" style="width:2.6%;background:var(--s)"></span></span><span class="v">49</span></div>
+<div class="b"><span class="l">Centro de custo sem padrão</span><span class="t"><span class="f" style="width:1.9%;background:var(--s)"></span></span><span class="v">35</span></div></section>
+</div>
+<section class="c"><h2>Pontos que mais mudaram</h2><p class="sub">Resumo escrito por IA (Claude) a partir do log de alterações.</p>
+<div class="i"><h3>Fornecedor <span>5.591</span></h3><p>Nomes trocados pelo nome oficial do cadastro (maiúsculas, acento, espaço ou letra faltando).</p></div>
+<div class="i"><h3>Centro de custo <span>4.541</span></h3><p>1.588 vazios e 1.464 códigos inexistentes passaram a usar o padrão do fornecedor; 1.489 só tinham o formato errado.</p></div>
+<div class="i"><h3>CNPJ <span>3.773</span></h3><p>2.463 recuperados pelo nome, 684 com formatação errada e 626 com a letra O no lugar do zero.</p></div>
+<div class="i"><h3>Data <span>2.199</span></h3><p>Corrigidas pelos registros vizinhos: 1.178 vazias, 562 impossíveis e 459 com ano errado.</p></div>
+<div class="i"><h3>Valor <span>454</span></h3><p>Valores negativos que viraram positivos (erro de sinal).</p></div>
+<div class="i"><h3>Estrutura dos arquivos <span>179</span></h3><p>162 linhas de TXT com separador faltando ou duplicado e 17 defeitos em XML quebrados (tag sem fechamento, &amp; sem escape, arquivo cortado, codificação declarada errada).</p></div></section>
+<footer>Fonte: log de alterações do tratamento de 25 planilhas Excel, 50 arquivos TXT e 100 arquivos XML (log_alteracoes.xlsx). Gerado em 15/12/2026.</footer>
+</div></body></html>
