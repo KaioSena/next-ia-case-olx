@@ -170,8 +170,41 @@ def instalar_zip(arquivo):
             destino.write_bytes(z.read(n))
 
 
+def base_fora_do_lugar():
+    """Se a base foi copiada para data/ num nível diferente do esperado, a pasta onde ela está."""
+    if not BASE.parent.exists(): return None
+    for achado in sorted(BASE.parent.rglob("centros_de_custo.xlsx"), key=lambda p: len(p.parts)):
+        if "__MACOSX" not in achado.parts and achado.parent != BASE:
+            return achado.parent
+    return None
+
+
+def mover_base(origem):
+    """Leva o conteúdo da pasta encontrada para data/base_candidato/ (sem apagar nada que já esteja lá)."""
+    import shutil
+    BASE.mkdir(parents=True, exist_ok=True)
+    for item in list(origem.iterdir()):
+        destino = BASE / item.name
+        if destino.exists() or item == BASE or item.name == "LEIA-ME.md": continue
+        shutil.move(str(item), str(destino))
+    if origem != BASE.parent and not any(origem.iterdir()):
+        origem.rmdir()                                  # a pasta que sobrou vazia
+
+
 if not (BASE / "centros_de_custo.xlsx").exists():
-    balao_bot("Olá! 👋 Antes de começar, preciso da base do case. Envie o arquivo <b>base_candidato.zip</b> (o original).")
+    fora = base_fora_do_lugar()
+    if fora is not None:   # a pessoa colocou a pasta, mas num nível diferente (ex.: data/base_candidato/base_candidato/)
+        rel = fora.relative_to(BASE.parent.parent).as_posix()
+        balao_bot(f"Olá! 👋 Encontrei a base do case em <code class='p'>{html.escape(rel)}/</code>, mas ela precisa ficar em "
+                  "<code class='p'>data/base_candidato/</code> (com o arquivo <b>centros_de_custo.xlsx</b> direto dentro dela). "
+                  "Posso organizar isso para você?")
+        if st.button("Organizar a pasta para mim", type="primary"):
+            mover_base(fora)
+            st.rerun()
+        st.stop()
+    balao_bot("Olá! 👋 Antes de começar, preciso da base do case. Coloque a pasta descompactada em "
+              "<code class='p'>data/base_candidato/</code> (com o <b>centros_de_custo.xlsx</b> direto dentro dela) "
+              "ou envie aqui o arquivo <b>base_candidato.zip</b> (o original).")
     up = st.file_uploader("base_candidato.zip", type="zip", label_visibility="collapsed")
     if up:
         with st.spinner("Descompactando..."):
@@ -257,6 +290,20 @@ def sugerir_fornecedores(texto, area):
     melhor = max(n for n, _ in notas)
     nomes = sorted(nome for n, nome in notas if n == melhor)
     return nomes if len(nomes) <= MAX_SUGESTOES else []
+
+
+def existe_em_outra_area(texto):
+    """O nome citado bate com algum fornecedor do cadastro (de qualquer área)? Usado só para não dizer
+    "não está no cadastro" quando está; o nome encontrado nunca é mostrado para quem não é da área."""
+    termos = [w for w in agente.t.norm(texto).split() if len(w) >= 3 and not w.isdigit() and w not in IGNORAR]
+    if not termos: return False
+    def bate(termo, palavra):
+        return palavra.startswith(termo) or (len(termo) >= 4 and agente.difflib.SequenceMatcher(None, termo, palavra[:len(termo) + 1]).ratio() >= 0.8)
+    for lista in fornecedores_por_area(CONSOLIDADA.stat().st_mtime).values():
+        for f in lista:
+            if all(any(bate(tm, w) for w in f["palavras"]) for tm in termos):
+                return True
+    return False
 
 # ---------------------------------------------------------------- estado
 ss = st.session_state
@@ -723,12 +770,23 @@ def coletar(nome, completo):
             '<div style="margin-top:10px">Posso ajudar com mais algum comprovante?</div>')
 
 
+PALAVRAS_DE_FRASE = {"O", "A", "OS", "AS", "EU", "VOCE", "MEU", "MINHA", "QUAL", "QUE", "COMO", "ONDE", "QUANDO", "SIM", "NAO",
+                     "NO", "NA", "UM", "UMA", "ESTE", "ESTA", "AQUELE", "AQUELA", "TEM", "TENHO", "SEI", "LEMBRO", "AJUDA"}
+
+
+def so_um_nome(texto):
+    """Mensagem curta que é só um nome ("Arara", "Mídia Horizonte"), sem verbo, número ou palavra de pedido."""
+    pal = agente.t.norm(texto).split()
+    return (0 < len(pal) <= 6 and not re.search(r"\d", texto)
+            and not any(p in IGNORAR or p in PALAVRAS_DE_FRASE for p in pal if p not in ("DA", "DE", "DO", "DOS", "DAS", "E")))
+
+
 def parece_nome(texto):
     """O texto parece um nome de fornecedor: tem tipo societário (Ltda, S.A., ME, EPP) ou responde à pergunta "qual foi o fornecedor"."""
     if not texto: return False
     tem_tipo = re.search(r"\b(ltda|s\.?\s?a\.?|me|epp|eireli)\b\.?\s*$", texto.strip(), re.I)
     perguntou = len(ss.msgs) > 1 and "fornecedor</b>" in ss.msgs[-2].get("html", "")
-    if not (tem_tipo or perguntou): return False
+    if not (tem_tipo or perguntou or so_um_nome(texto)): return False
     termos = [w for w in agente.t.norm(texto).split() if len(w) >= 3 and not w.isdigit() and w not in IGNORAR]
     return bool(termos)
 
@@ -756,6 +814,13 @@ def decidir(completo, ultima=""):
         opcoes = sugerir_fornecedores(completo, u["area"]) or sugerir_fornecedores(ultima, u["area"])
         citado = ag.fornecedor(corpo)[1] or (ultima.strip() if parece_nome(ultima) else None)
         if not opcoes and citado and citado != "folha de pagamento":
+            ja_pediu_nome = len(ss.msgs) > 1 and "nome completo do fornecedor" in ss.msgs[-2].get("html", "")
+            if not ja_pediu_nome and existe_em_outra_area(citado):
+                # parecido com um fornecedor de outra área: não sugerimos o nome (é de outra área), pedimos o nome completo
+                ss.pendente = completo.replace(citado, " ").strip()
+                rotulo, classe, ic = SELO["pedir_informacao"]
+                return (f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>Não consegui identificar o fornecedor só por '
+                        f'<b>{html.escape(citado)}</b>. 🤔 Me passa o <b>nome completo do fornecedor</b>, do jeito que aparece na nota?</div>')
             # o "fornecedor" citado não está no cadastro: antes de escalar, junta dia e valor para o financeiro
             return coletar(citado, completo)
         if opcoes:
