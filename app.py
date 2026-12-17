@@ -25,7 +25,7 @@ html, body, [class*="css"], .stMarkdown, .stButton button, textarea { font-famil
 [data-testid="stExpandSidebarButton"], [data-testid="stSidebarCollapsedControl"] { display:flex !important; visibility:visible !important; color:#6d28d9 !important; }
 [data-testid="stHeader"], [data-testid="stBottom"] > div, [data-testid="stBottomBlockContainer"] { background: transparent !important; }
 .stApp { background: linear-gradient(180deg, #f5f3ff 0%, #fafafa 320px) fixed; }
-.block-container { padding-top: 1.6rem; padding-bottom: 7rem; max-width: 780px; }
+.block-container { padding-top: 1.6rem; padding-bottom: 9rem; max-width: 780px; }
 
 .topo { display:flex; align-items:center; gap:14px; padding:18px 22px; border-radius:18px; margin-bottom:22px;
         background: linear-gradient(135deg, #5b21b6, #7c3aed 55%, #a78bfa); color:#fff; box-shadow:0 10px 30px -12px #6d28d980; }
@@ -35,7 +35,9 @@ html, body, [class*="css"], .stMarkdown, .stButton button, textarea { font-famil
 .topo .on { margin-left:auto; font-size:.78rem; background:#ffffff26; padding:5px 11px; border-radius:999px; white-space:nowrap; }
 .topo .on::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:#4ade80; margin-right:6px; }
 
-.linha { display:flex; gap:10px; margin:10px 0; align-items:flex-end; animation: surge .25s ease-out; }
+.linha { display:flex; gap:10px; margin:10px 0; align-items:flex-end; }
+.linha.voce, .linha.entra { animation: surge .25s ease-out; }   /* só na entrada: repetir a cada palavra fazia a tela tremer */
+.oculto { visibility:hidden; }
 .linha.voce { justify-content:flex-end; }
 .av { width:34px; height:34px; border-radius:50%; flex:0 0 34px; display:flex; align-items:center; justify-content:center; font-size:.8rem; font-weight:600; }
 .av.bot { background:#ede9fe; color:#6d28d9; font-size:17px; }
@@ -68,7 +70,7 @@ code.p { background:#ede9fe; color:#5b21b6; padding:1px 6px; border-radius:6px; 
 .stMainBlockContainer .stButton button { border-radius:999px; border:1px solid #ddd6fe; background:#fff; color:#5b21b6; font-weight:600; }
 .stMainBlockContainer .stButton button[kind="primary"] { background:#6d28d9; color:#fff; border-color:#6d28d9; }
 .stMainBlockContainer .stButton button:hover { border-color:#a78bfa; }
-.cursor { color:#a78bfa; animation: pisca 1s steps(2) infinite; margin-left:1px; } @keyframes pisca { 50% { opacity:0 } }
+.cursor { color:#a78bfa; animation: pisca 1s steps(2) infinite; display:inline-block; width:0; overflow:visible; }   /* largura zero: não muda a quebra de linha */ @keyframes pisca { 50% { opacity:0 } }
 [data-testid="stSidebar"] *, .stMarkdown, .stCaption { color:#1f2937; }
 [data-testid="stSidebar"] .stButton button, [data-testid="stSidebar"] .stDownloadButton button { background:#fff; color:#5b21b6 !important; border:1px solid #ddd6fe; border-radius:10px; }
 [data-testid="stSidebar"] .stButton button:hover, [data-testid="stSidebar"] .stDownloadButton button:hover { background:#f5f3ff; border-color:#a78bfa; }
@@ -269,8 +271,9 @@ ss.setdefault("noturno", _tema == "escuro" if _tema in ("escuro", "claro") else 
 ss.setdefault("msgs", [])          # {"de": "bot"|"voce", "html"|"texto"}
 ss.setdefault("pendente", "")      # pedido incompleto aguardando complemento
 ss.setdefault("pensando", False)
-ss.setdefault("sugestao", None)
-ss.setdefault("conflito", None)    # {"novo": texto} enquanto pergunta se descarta o pedido em andamento    # {"texto", "opcoes", "decisao"} enquanto espera a pessoa escolher um fornecedor
+ss.setdefault("sugestao", None)    # {"texto", "opcoes", "decisao"} enquanto espera a pessoa escolher um fornecedor
+ss.setdefault("conflito", None)    # {"novo": texto} enquanto pergunta se descarta o pedido em andamento
+ss.setdefault("coleta", None)      # {"nome", "texto"}: fornecedor fora do cadastro, juntando dia e valor antes de escalar
 if "usuario" not in ss:            # e-mail fica salvo no endereço da página: recarregar não perde o cadastro
     ss.usuario = None
     salvo = st.query_params.get("email")
@@ -285,7 +288,7 @@ u = ss.usuario
 
 
 def sair():
-    ss.usuario, ss.msgs, ss.pendente, ss.sugestao, ss.conflito = None, [], "", None, None
+    ss.usuario, ss.msgs, ss.pendente, ss.sugestao, ss.conflito, ss.coleta = None, [], "", None, None, None
     st.query_params.pop("email", None)
 
 
@@ -299,7 +302,7 @@ with st.sidebar:
                     f'<div class="s">{u["email"]}</div><span class="tag">{u["area"] or "fora do cadastro"}</span></div></div>', unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         if c1.button("Nova conversa", width="stretch"):
-            ss.msgs = [dict(de="bot", html="Vamos lá! De qual pagamento você precisa do comprovante?")]; ss.pendente = ""; ss.sugestao = None; ss.conflito = None
+            ss.msgs = [dict(de="bot", html="Vamos lá! De qual pagamento você precisa do comprovante?")]; ss.pendente = ""; ss.sugestao = None; ss.conflito = None; ss.coleta = None
             st.rerun()
         if c2.button("Trocar e-mail", width="stretch"):
             sair(); st.rerun()
@@ -402,6 +405,8 @@ def mensagem(r, texto, oculto=False):
         return (f"Encontrei o pagamento{de}, mas ele é do centro de custo da área <b>{html.escape(dona)}</b>, "
                 "e pela nossa política só a área dona pode receber o comprovante." + fim)
     if "Nenhum comprovante" in j:
+        if forn and ag.fornecedor(ag.corpo("Chat\n" + texto))[0] is None:
+            return f"Não encontrei <b>{html.escape(forn)}</b> no nosso cadastro de fornecedores." + fim
         return f"Procurei aqui e não encontrei nenhum pagamento{de} com esses dados." + fim
     return f"Encontrei o pagamento{de}, mas ele precisa de uma conferência antes do envio." + fim
 
@@ -475,6 +480,8 @@ def responder(texto):
                 "Já deixei seu e-mail salvo, então nas próximas vezes não precisa informar de novo.<br><br>"
                 "Me conta: de qual pagamento você precisa do comprovante? Pode ser pelo fornecedor, data e valor, ou direto pelo número do protocolo."
                 + DICA)
+    texto = normalizar_valores(numeros_por_extenso(texto))
+    t = texto.strip().lower()
     conf, ss.conflito = ss.conflito, None
     sug_aberta = ss.sugestao
     if conf:                                      # respondeu se descarta o pedido em andamento
@@ -484,11 +491,11 @@ def responder(texto):
         if texto == MANTER or re.fullmatch(r"(n[aã]o|n|mant[eé]m|manter|continuar|continua)[!. ]*", t):
             return "Certo, continuo com o pedido anterior. 😊 " + resumo_pendente() + " Me passa o que falta para eu encontrar o comprovante."
     if texto == ENCERRAR or re.fullmatch(INTENCAO_ENCERRAR, t):
-        ss.pendente, ss.sugestao = "", None
+        ss.pendente, ss.sugestao, ss.coleta = "", None, None
         return f"Combinado, {u['nome'].split()[0]}! Encerrei por aqui. Se precisar de um comprovante, é só chamar. 👋"
     if texto == OUTRO or re.fullmatch(INTENCAO_OUTRO, t):
-        havia = bool(ss.pendente or sug_aberta)
-        ss.pendente, ss.sugestao = "", None
+        havia = bool(ss.pendente or sug_aberta or ss.coleta)
+        ss.pendente, ss.sugestao, ss.coleta = "", None, None
         return ("Sem problemas, descartei o pedido anterior. 😊 " if havia else "Claro! 😊 ") + "De qual pagamento você precisa do comprovante agora?"
     if ss.msgs[-2].get("sn") if len(ss.msgs) > 1 else False:
         if re.fullmatch(r"(sim|s|quero|claro|pode ser|preciso)[!. ]*", t):
@@ -510,10 +517,18 @@ def responder(texto):
     probs = validacao.problemas(texto)
     if probs:                                     # formato não reconhecido: pede de novo, sem perder o pedido anterior
         return pedir_de_novo(probs)
+    texto = completar_dia(texto, (ss.coleta or {}).get("texto") or ss.pendente or (sug["texto"] if sug else ""))
     futura = data_futura(texto)
     if futura:                                    # comprovante só existe de pagamento já feito: pede a data de novo
         return (f"A data <b>{html.escape(futura)}</b> ainda não chegou. 🤔 Só tenho comprovantes de pagamentos já feitos. "
                 f"Pode conferir a data e me mandar de novo?" + dica(("valor", "protocolo")))
+    if ss.coleta:                                 # juntando dia e valor de um fornecedor fora do cadastro
+        col = ss.coleta
+        novo = chave_pedido(texto)
+        if novo["cnpj"] or novo["protocolo"]:     # citou um fornecedor cadastrado ou um protocolo: é outro pedido
+            ss.coleta = None
+            return decidir(texto, texto)
+        return coletar(col["nome"], f'{col["texto"]} {texto}')
     pend = ss.pendente or (sug["texto"] if sug else "")
     if pend and parece_outro_pedido(pend, texto):  # nova data ou novo protocolo: confirma antes de descartar o pedido atual
         ss.pendente = pend
@@ -604,6 +619,120 @@ def pagamento_por_data_e_valor(completo):
     return p
 
 
+NUM_PALAVRAS = {
+    "zero": 0, "um": 1, "uma": 1, "dois": 2, "duas": 2, "tres": 3, "quatro": 4, "cinco": 5, "seis": 6, "sete": 7, "oito": 8,
+    "nove": 9, "dez": 10, "onze": 11, "doze": 12, "treze": 13, "catorze": 14, "quatorze": 14, "quinze": 15, "dezesseis": 16,
+    "dezessete": 17, "dezoito": 18, "dezenove": 19, "vinte": 20, "trinta": 30, "quarenta": 40, "cinquenta": 50, "sessenta": 60,
+    "setenta": 70, "oitenta": 80, "noventa": 90, "cem": 100, "cento": 100, "duzentos": 200, "duzentas": 200, "trezentos": 300,
+    "trezentas": 300, "quatrocentos": 400, "quatrocentas": 400, "quinhentos": 500, "quinhentas": 500, "seiscentos": 600,
+    "seiscentas": 600, "setecentos": 700, "setecentas": 700, "oitocentos": 800, "oitocentas": 800, "novecentos": 900,
+    "novecentas": 900, "mil": 1000, "milhao": 10**6, "milhoes": 10**6}
+_PAL = "|".join(sorted(NUM_PALAVRAS, key=len, reverse=True))
+_NUM = rf"(?:\b(?:{_PAL})\b(?:\s+(?:e\s+)?\b(?:{_PAL})\b)*)"
+_MES = "janeiro|fevereiro|marco|abril|maio|junho|julho|agosto|setembro|outubro|novembro|dezembro"
+
+
+def numero_por_extenso(frase):
+    """ "dois mil e vinte seis" -> 2026; "quarenta e três mil e trinta e dois" -> 43032."""
+    total, grupo = 0, 0
+    for p in frase.split():
+        if p == "e": continue
+        v = NUM_PALAVRAS[p]
+        if v >= 1000:
+            total += (grupo or 1) * v; grupo = 0
+        else:
+            grupo += v
+    return total + grupo
+
+
+def numeros_por_extenso(texto):
+    """Datas e valores escritos por extenso viram números:
+    "dois de outubro de dois mil e vinte seis" -> "02/10/2026"; "outubro de dois mil e vinte e seis" -> "10/2026";
+    "mil e quinhentos reais e cinquenta centavos" -> "R$ 1.500,50"."""
+    s = agente.sem_acento(texto).lower()
+    if len(s) != len(texto): return texto
+    if not re.search(rf"\b(?:{_PAL}|primeiro)\b", s): return texto
+    trocas = []
+    def ano(g):
+        if not g: return None
+        a = int(g) if g.isdigit() else numero_por_extenso(g)
+        return a if 2000 <= a <= 2100 else None
+    for m in re.finditer(rf"\b(?:dia\s+)?(primeiro|\d{{1,2}}|{_NUM})\s+de\s+({_MES})(?:\s+de\s+(\d{{4}}|{_NUM}))?\b", s):
+        dia = 1 if m.group(1) == "primeiro" else int(m.group(1)) if m.group(1).isdigit() else numero_por_extenso(m.group(1))
+        if not 1 <= dia <= 31: continue
+        mes = _MES.split("|").index(m.group(2)) + 1
+        a = ano(m.group(3))
+        if m.group(3) and not a: continue
+        trocas.append((m.start(), m.end(), f"{dia:02d}/{mes:02d}" + (f"/{a}" if a else "")))
+    for m in re.finditer(rf"\b({_MES})\s+de\s+({_NUM})\b", s):
+        a = ano(m.group(2))
+        if a and not any(i <= m.start() < f for i, f, _ in trocas):
+            trocas.append((m.start(), m.end(), f"{_MES.split('|').index(m.group(1)) + 1:02d}/{a}"))
+    for m in re.finditer(rf"\b({_NUM})\s+reais\b(?:\s+e\s+({_NUM})\s+centavos?\b)?", s):
+        if any(i <= m.start() < f for i, f, _ in trocas): continue
+        reais, cent = numero_por_extenso(m.group(1)), numero_por_extenso(m.group(2)) if m.group(2) else 0
+        if cent < 100:
+            trocas.append((m.start(), m.end(), "R$ " + f"{reais:,}".replace(",", ".") + f",{cent:02d}"))
+    for i, f, novo in sorted(trocas, reverse=True):
+        texto = texto[:i] + novo + texto[f:]
+    return texto
+
+
+def normalizar_valores(texto):
+    """Aceita valores com ponto decimal ("43032.00", "43,032.00") ou sem centavos ("R$ 43032", "R$ 43.032")
+    e reescreve no formato que o agente lê: "43.032,00"."""
+    br = lambda inteiro, cent="00": f"{int(inteiro):,}".replace(",", ".") + "," + cent
+    texto = re.sub(r"(?<![\d.,/])(\d{1,3}(?:,\d{3})+)\.(\d{2})(?![\d.,/])", lambda m: br(m.group(1).replace(",", ""), m.group(2)), texto)
+    texto = re.sub(r"(?<![\d.,/])(\d{3,})\.(\d{2})(?![\d.,/])", lambda m: br(m.group(1), m.group(2)), texto)
+    texto = re.sub(r"(R\$\s*)(\d{1,3}(?:\.\d{3})+|\d+)(?![\d.,]|\s*mil\b)", lambda m: m.group(1) + br(m.group(2).replace(".", "")), texto)
+    return texto
+
+
+def completar_dia(texto, contexto):
+    """Responde "dia 12" (ou só "12") a um pedido que já tem o mês: vira "12/08"."""
+    pal = re.fullmatch(rf"\s*(?:(?:no |o )?dia\s+)?({_NUM}|primeiro)\s*[.!]?\s*", agente.sem_acento(texto).lower())
+    if pal: texto = str(1 if pal.group(1) == "primeiro" else numero_por_extenso(pal.group(1)))   # "dia doze" -> "12"
+    m = re.fullmatch(r"\s*(?:(?:no |o )?dia\s*)?(\d{1,2})\s*[.!]?\s*", texto, re.I)
+    if not (m and contexto): return texto
+    d = ag.data(ag.corpo("Chat\n" + contexto), pd.Timestamp.now())
+    if d and d[0] == "mes" and 1 <= int(m.group(1)) <= 31:
+        return f"{int(m.group(1)):02d}/{d[1]:02d}"
+    return texto
+
+
+def coletar(nome, completo):
+    """Fornecedor fora do cadastro: pede o que falta (dia e valor) e só então escala, com o pedido completo."""
+    tem = ja_informado(completo)
+    falta = ([] if tem["data"] == "dia" else ["o dia" if tem["data"] else "a data"]) + ([] if tem["valor"] else ["o valor"])
+    ss.pendente = ""
+    if falta:
+        ss.coleta = dict(nome=nome, texto=completo)
+        rotulo, classe, ic = SELO["pedir_informacao"]
+        pedido = " e ".join(f"<b>{f}</b>" for f in falta)
+        return (f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>Não encontrei <b>{html.escape(nome)}</b> no nosso cadastro de fornecedores, '
+                f"então vou passar seu pedido para o time financeiro. Antes, me passa {pedido} do pagamento, para eles já receberem tudo completo.</div>"
+                + dica(["protocolo"] + (["data"] if tem["data"] == "dia" else []) + (["valor"] if tem["valor"] else [])))
+    ss.coleta = None
+    ss.pergunta_sn = True
+    rotulo, classe, ic = SELO["escalar"]
+    return (f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>Não encontrei <b>{html.escape(nome)}</b> no nosso cadastro de fornecedores, '
+            "então passei seu pedido para o time financeiro com estas informações. Eles te respondem em breve. 🙂</div>"
+            f'<div class="recibo"><div class="t">Pedido encaminhado</div><div class="forn">{html.escape(nome)}</div>'
+            f'<div class="g"><div><span>Data</span>{tem["txt_data"]}</div><div><span>Valor</span>{tem["txt_valor"]}</div>'
+            f'<div><span>Solicitante</span>{html.escape(u["nome"])}</div><div><span>Área</span>{html.escape(u["area"] or "fora do cadastro")}</div></div></div>'
+            '<div style="margin-top:10px">Posso ajudar com mais algum comprovante?</div>')
+
+
+def parece_nome(texto):
+    """O texto parece um nome de fornecedor: tem tipo societário (Ltda, S.A., ME, EPP) ou responde à pergunta "qual foi o fornecedor"."""
+    if not texto: return False
+    tem_tipo = re.search(r"\b(ltda|s\.?\s?a\.?|me|epp|eireli)\b\.?\s*$", texto.strip(), re.I)
+    perguntou = len(ss.msgs) > 1 and "fornecedor</b>" in ss.msgs[-2].get("html", "")
+    if not (tem_tipo or perguntou): return False
+    termos = [w for w in agente.t.norm(texto).split() if len(w) >= 3 and not w.isdigit() and w not in IGNORAR]
+    return bool(termos)
+
+
 def consultar(completo):
     return ag.decidir(types.SimpleNamespace(id_pedido="CHAT", texto="Chat\n" + completo, area=u["area"], quando=pd.Timestamp.now()))
 
@@ -625,6 +754,10 @@ def decidir(completo, ultima=""):
                 ss.pendente = ""
                 return resposta_agente(r2, completo, oculto=True)
         opcoes = sugerir_fornecedores(completo, u["area"]) or sugerir_fornecedores(ultima, u["area"])
+        citado = ag.fornecedor(corpo)[1] or (ultima.strip() if parece_nome(ultima) else None)
+        if not opcoes and citado and citado != "folha de pagamento":
+            # o "fornecedor" citado não está no cadastro: antes de escalar, junta dia e valor para o financeiro
+            return coletar(citado, completo)
         if opcoes:
             ss.pendente = ""
             ss.sugestao = dict(texto=completo, opcoes=opcoes, decisao=r)
@@ -657,7 +790,7 @@ if ss.conflito and livre:
         _, c1, c2, _ = st.columns([0.45, 1.4, 1.4, 4])
         if c1.button(DESCARTAR, key=f"desc{len(ss.msgs)}", type="primary", width="stretch"): clique = DESCARTAR
         if c2.button(MANTER, key=f"mant{len(ss.msgs)}", width="stretch"): clique = MANTER
-elif (ss.pendente or ss.sugestao) and livre and not ss.msgs[-1].get("sn"):
+elif (ss.pendente or ss.sugestao or ss.coleta) and livre and not ss.msgs[-1].get("sn"):
     with zona_acoes.container():
         _, c1, c2, _ = st.columns([0.45, 2.2, 1.2, 3])     # pedido em andamento: dá para trocar de comprovante ou encerrar
         if c1.button(OUTRO, key=f"outro{len(ss.msgs)}", width="stretch"): clique = OUTRO
@@ -670,20 +803,32 @@ if ss.msgs[-1].get("sn") and livre:
 
 if ss.pensando:
     espera = st.empty()
-    with espera.container():
-        balao_bot('<span class="digitando"><span></span><span></span><span></span></span>')
+    espera.markdown('<div class="linha bot entra"><div class="av bot">🧾</div><div class="balao">'
+                    '<span class="digitando"><span></span><span></span><span></span></span></div></div>', unsafe_allow_html=True)
     resposta = responder(ss.msgs[-1]["texto"])
     time.sleep(1.4)                                   # "digitando..." antes de responder
-    # a resposta aparece palavra por palavra; cartão e detalhes entram no final
+    # A resposta já entra no tamanho final, com o texto invisível, e as palavras vão aparecendo.
+    # Assim o balão não cresce a cada palavra: a tela não treme e o campo de texto não cobre a mensagem.
     corte = min([i for i in (resposta.find('<div class="recibo"'), resposta.find('<div class="dica"')) if i >= 0] or [len(resposta)])
-    selo = (re.search(r'<div class="selo[^>]*>.*?</div>', resposta) or [""])[0]
-    corpo = resposta[:corte].replace(selo, "")
-    palavras = re.sub(r"<[^>]+>", " ", re.sub(r"<br\s*/?>", " ¶ ", corpo)).split()
-    for i in range(1, len(palavras) + 1, 2):
-        espera.empty()
-        with espera.container():
-            balao_bot(selo + "<div>" + " ".join(palavras[:i]).replace("¶", "<br>") + '<span class="cursor">▍</span></div>')
-        time.sleep(0.045)
+    corpo, resto = resposta[:corte], resposta[corte:]
+    pedacos = re.split(r"(<[^>]+>)", corpo)
+    total = sum(len(p.split()) for p in pedacos if p and not p.startswith("<"))
+    def revelar(n):
+        saida, vistos = [], 0
+        for p in pedacos:
+            if not p or p.startswith("<"):
+                saida.append(p); continue
+            for w in re.split(r"(\s+)", p):
+                if not w.strip(): saida.append(w); continue
+                vistos += 1
+                saida.append(w if vistos <= n else f'<span class="oculto">{w}</span>')
+                if vistos == n and n < total: saida.append('<span class="cursor">▍</span>')
+        return "".join(saida)
+    for n in list(range(2, total, 3)) + [total]:
+        oculto = f'<div class="oculto">{resto}</div>' if resto and n < total else resto
+        espera.markdown(f'<div class="linha bot"><div class="av bot">🧾</div><div class="balao">{revelar(n)}{oculto}</div></div>',
+                        unsafe_allow_html=True)
+        time.sleep(0.06)
     ss.msgs.append(dict(de="bot", html=resposta, sn=ss.pop("pergunta_sn", False)))
     ss.pensando = False
     st.rerun()

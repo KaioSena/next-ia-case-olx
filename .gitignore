@@ -1,5 +1,6 @@
 # base do case: não publicar (README explica onde colocar)
-data/
+data/*
+!data/LEIA-ME.md
 *.zip
 # saídas grandes e intermediárias (são geradas pelo pipeline)
 results/tratados/
