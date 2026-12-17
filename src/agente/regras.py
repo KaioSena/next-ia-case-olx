@@ -88,7 +88,7 @@ class Agente:
         if re.search(r"\bhoje\b", s): return ("dia", quando.date())
         m = re.search(r"(\d{4})-(\d{2})-(\d{2})", s)
         if m: return ("dia", dt.date(int(m.group(1)), int(m.group(2)), int(m.group(3))))
-        m = re.search(r"(?<!\d)(\d{2})/(\d{4})(?!\d)", s)
+        m = re.search(r"(?<![\d/])(\d{2})/(\d{4})(?!\d)", s)
         if m: return ("mes", int(m.group(1)))
         m = re.search(r"(?<!\d)(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?(?![\d/])", s)
         if m:

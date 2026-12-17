@@ -1,6 +1,6 @@
 # Visual fixo, independente do tema (claro/escuro) do computador
 [theme]
-base = "light"
+base = "dark"
 primaryColor = "#6d28d9"
 backgroundColor = "#fafafa"
 secondaryBackgroundColor = "#f5f3ff"

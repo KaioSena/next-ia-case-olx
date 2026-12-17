@@ -39,7 +39,21 @@
 
 ## Intervenção humana
 
-1. **Escalar** (25% dos pedidos): sem permissão, sem comprovante ou sem protocolo.
-2. **Pedir informação** (25%): mais de um pagamento possível.
-3. **Sinalizações** (4.301 dados): conferência pelo financeiro.
+> **De onde vêm os números desta seção:** da execução completa sobre a **base de dados do case**, e não dos testes automatizados. São os 149.560 registros dos 175 arquivos (148.149 pagamentos depois de tratar) e os 7.800 pedidos sem gabarito (`results/predicoes.csv`). Os 19 testes automatizados usam bases pequenas montadas dentro deles só para conferir cada regra; eles não geram nenhum desses números.
+
+1. **Escalar** (1.958 dos 7.800 pedidos, 25%): sem permissão, sem comprovante ou sem protocolo.
+2. **Pedir informação** (1.944 dos 7.800 pedidos, 25%): mais de um pagamento possível ou pedido sem informação mínima.
+3. **Dados sinalizados** (4.301 problemas em 4.110 dos 148.149 pagamentos, cerca de 2,8%): dados com defeito que o tratamento **não corrigiu**, porque não havia como confirmar o valor certo no cadastro. Em vez de adivinhar, o dado fica como veio e é marcado para o financeiro conferir na origem.
+
+   | Problema | Qtde | O que o agente faz enquanto ninguém confere |
+   |---|---:|---|
+   | Valor vazio, zerado ou suspeito | 1.887 | Usa o fornecedor e a data para achar o pagamento; o valor sozinho não o descarta |
+   | Fornecedor fora do cadastro | 1.314 | Mantém o pagamento, sem trocar o CNPJ por palpite |
+   | Protocolo vazio | 950 | Escala: sem protocolo não há comprovante para enviar |
+   | Linha de TXT cortada | 65 | Mantém o que foi possível ler |
+   | Data incerta (vizinhos discordam) | 50 | Usa o fornecedor e o valor para achar o pagamento |
+   | Centro de custo sem padrão | 35 | Escala: não dá para saber a área dona |
+
+   Um pagamento pode ter mais de um problema, por isso 4.301 problemas correspondem a 4.110 pagamentos. Onde conferir: `results/log_alteracoes.xlsx` (uma linha por sinalização, com arquivo, linha, valor original e motivo) e as células em vermelho nas planilhas de `results/tratados/`.
+
 4. **Envio**: o agente gera o rascunho; quem envia é o financeiro.

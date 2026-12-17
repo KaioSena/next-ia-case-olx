@@ -6,7 +6,7 @@ Antes de responder, ele trata e unifica 175 arquivos de comprovantes (Excel, TXT
 
 **Resultado nos 200 pedidos com gabarito:** 100% de decisões corretas e **nenhum comprovante enviado a quem não podia**.
 
-![Chat enviando um comprovante](docs/imagens/chat_enviado.png)
+<p align="center"><img src="docs/imagens/demo_chat.gif" width="560" alt="Demonstração: a pessoa escreve só parte do nome do fornecedor, o chat sugere o nome completo e envia o comprovante"></p>
 
 ## Como iniciar
 
@@ -51,11 +51,11 @@ python -m pytest -v       # 19 testes automatizados
 
 **Sem permissão, não envia.** O mesmo pedido, feito por alguém de Marketing, é encaminhado ao financeiro, porque o pagamento pertence ao centro de custo de Tech.
 
-![Pedido encaminhado ao financeiro](docs/imagens/chat_escalado.png)
+<img src="docs/imagens/chat_escalado.png" width="520" alt="Pedido encaminhado ao financeiro">
 
 **Pedido incompleto ou formato errado.** Quando há mais de um pagamento possível, o agente pergunta a data ou o valor. Se a pessoa escreve num formato que ele não entende, ele pede de novo mostrando um exemplo.
 
-![Pedido de informação e validação de formato](docs/imagens/chat_validacao.png)
+<img src="docs/imagens/chat_validacao.png" width="520" alt="Pedido de informação e validação de formato">
 
 | Dado | Formatos aceitos |
 |---|---|
@@ -67,11 +67,20 @@ python -m pytest -v       # 19 testes automatizados
 
 1. **Trata os dados:** corrige CNPJ, nome, centro de custo, datas e valores usando o cadastro oficial. O que não dá para confirmar fica sinalizado, nunca inventado, e o arquivo original nunca é alterado. São 16.892 correções e 4.301 sinalizações, todas registradas em log.
 2. **Consolida:** une cópias do mesmo pagamento (1ª e 2ª via, arquivos repetidos): 149.560 registros → 148.149 pagamentos.
-3. **Atende o pedido:**
-   - identifica quem pede pelo cadastro;
-   - lê fornecedor, data, valor ou protocolo;
-   - aplica a política (área dona do centro de custo; folha só para RH e Finanças);
-   - mostra a conta só pelos 4 últimos dígitos.
+3. **Atende o pedido, seguindo a política:**
+   - identifica quem pede pelo cadastro (e-mail ou ID do Slack), nunca pelo que está escrito no pedido;
+   - lê fornecedor, data, valor ou protocolo, aceitando erros de digitação ("Pama Engenharia") e valores aproximados ("cerca de R$ 8,2 mil");
+   - **envia** quando encontra um único pagamento e quem pede é da área dona do centro de custo (folha só para RH e Finanças);
+   - **pede informação** quando há mais de um pagamento possível ou falta um dado;
+   - **escala** para o financeiro quando não encontra o comprovante, falta o protocolo ou a pessoa não tem permissão;
+   - mostra a conta só pelos 4 últimos dígitos e omite o código de barras do boleto.
+4. **Conversa pelo chat.** Estes recursos ficam só na interface; quem decide continua sendo o agente:
+   - sugere até 3 fornecedores da área de quem pede quando o nome vem incompleto ("Midia hori");
+   - encontra o pagamento pelo dia e valor exatos quando a pessoa não lembra o fornecedor;
+   - lembra o que já foi informado e pede só o que falta;
+   - recusa datas futuras e formatos que não entende, mostrando um exemplo;
+   - permite trocar de comprovante ou encerrar, e confirma antes de descartar um pedido em andamento;
+   - segue o tema claro ou escuro do sistema.
 
 ## Estrutura
 

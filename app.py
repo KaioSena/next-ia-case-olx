@@ -85,6 +85,17 @@ div[data-testid="stPills"] button:hover { background:#f5f3ff !important; border-
 .perfil { display:flex; gap:12px; align-items:center; padding:14px; border-radius:14px; background:#f5f3ff; margin-bottom:10px; }
 .perfil .av { width:42px; height:42px; flex-basis:42px; font-size:.95rem; }
 .perfil .n { font-weight:600; } .perfil .s { font-size:.78rem; color:#6b7280; word-break:break-all; }
+.area-email { font-size:.85rem; margin:10px 0 -6px; color:#4b5563; } .area-email b { color:#5b21b6; font-weight:700; }
+[data-testid="stSidebar"] [data-testid="stCode"] button { background:#ede9fe !important; color:#5b21b6 !important; border:1px solid #ddd6fe !important; }
+[data-testid="stSidebar"] [data-testid="stCode"] button:hover { background:#ddd6fe !important; }
+[data-testid="stSidebar"] [data-testid="stCode"] div:has(> [data-testid="stElementToolbarButton"]) { background:transparent !important; box-shadow:none !important; padding:0 !important; }
+.regra-teste { font-size:.85rem; font-weight:700; line-height:1.45; }
+[data-testid="stSidebar"] [data-testid="stCode"] button svg { fill:currentColor !important; color:inherit !important; }
+/* campo de texto: a área de digitar ocupa a caixa inteira (antes, clicar na borda não focava) */
+[data-testid="stChatInput"] > div, [data-testid="stChatInput"] > div > div { padding:0 !important; gap:0 !important; align-items:center; }
+[data-testid="stChatInputTextArea"] { padding:16px 20px !important; min-height:58px !important; cursor:text; }
+[data-testid="stChatInputTextArea"]::placeholder { user-select:none; }
+[data-testid="stChatInput"] button { margin-right:10px; }
 .tag { display:inline-block; background:#ede9fe; color:#6d28d9; font-size:.72rem; font-weight:600; padding:2px 8px; border-radius:999px; margin-top:3px; }
 </style>""", unsafe_allow_html=True)
 
@@ -120,6 +131,10 @@ ESCURO = """<style>
 [data-testid="stChatInput"] button { background:#2e2747 !important; color:#c4b5fd !important; }
 [data-testid="stChatInput"] button svg { color:#c4b5fd !important; fill:#c4b5fd !important; }
 [data-testid="stExpandSidebarButton"] { color:#c4b5fd !important; }
+.area-email { color:#cbd5e1 !important; } .area-email b { color:#c4b5fd !important; }
+[data-testid="stSidebar"] [data-testid="stCode"] button { background:#2e2747 !important; color:#c4b5fd !important; border-color:#3b3260 !important; }
+[data-testid="stSidebar"] [data-testid="stCode"] button:hover { background:#3b3260 !important; }
+[data-testid="stSidebar"] [data-testid="stCode"] div:has(> [data-testid="stElementToolbarButton"]) { background:#1f1b2e !important; box-shadow:none !important; }
 </style>"""
 
 
@@ -200,12 +215,62 @@ if not CONSOLIDADA.exists():
 ag = carregar_agente(CONSOLIDADA.stat().st_mtime)
 sol = solicitantes()
 
+
+# ---------------------------------------------------------------- sugestão de fornecedor (só no chat)
+# Quando a pessoa escreve só parte do nome ("Midia hori"), o chat sugere até 3 fornecedores da área dela
+# e espera a confirmação. O agente (src/agente) não muda: ele só recebe o pedido depois do "é esse".
+MAX_SUGESTOES = 3
+IGNORAR = set("""COMPROVANTE COMPROVANTES PAGAMENTO PAGAMENTOS PRECISO PRECISA PODE PODEM PODERIA MANDAR ENVIAR
+MANDA ENVIA PASSAR CONSIGO QUERO GOSTARIA CERCA VALOR DATA DIA MES MIL REAIS FORNECEDOR EMPRESA PARA PRA COM
+POR FAVOR OBRIGADO OBRIGADA QUE ESSE ESSA DESTE DESTA DOS DAS NOS NAS FOI FEITO PAGO PAGA PAGOS UMA UNS UMAS
+PIX TED BOLETO OLA BOM TARDE NOITE JANEIRO FEVEREIRO MARCO ABRIL MAIO JUNHO JULHO AGOSTO SETEMBRO OUTUBRO
+NOVEMBRO DEZEMBRO LTDA EPP EIRELI""".split())
+
+
+@st.cache_data
+def fornecedores_por_area(_versao):
+    """Fornecedores de cada área: pelo centro de custo padrão do cadastro e pelos pagamentos já feitos."""
+    t = agente.t
+    cc_area = pd.read_excel(BASE / "centros_de_custo.xlsx", sheet_name="centros_de_custo").set_index("codigo").area_dona
+    cad = t.forn.assign(area=t.forn.centro_custo_padrao.map(cc_area))[["cnpj_d", "area"]]
+    pag = ag.base.loc[~ag.base.folha & ag.base.area_dona.notna(), ["cnpj_d", "area_dona"]].rename(columns={"area_dona": "area"})
+    ligacao = pd.concat([cad, pag]).dropna().drop_duplicates()
+    f = ag.fornecedores[~ag.fornecedores.cnpj_d.isin(ag.folha)].merge(ligacao, on="cnpj_d")
+    f["palavras"] = f.chave.map(lambda c: [w for w in c.split() if w not in IGNORAR and w not in ("SA", "ME")])
+    return {a: g[["nome", "palavras"]].drop_duplicates("nome").to_dict("records") for a, g in f.groupby("area")}
+
+
+def sugerir_fornecedores(texto, area):
+    """Até 3 nomes da área de quem pede que combinam com trechos do texto. Mais que 3 empatados: nenhum (pede o nome)."""
+    if not area: return []
+    termos = [w for w in agente.t.norm(texto).split() if len(w) >= 3 and not w.isdigit() and w not in IGNORAR]
+    if not termos: return []
+    def bate(termo, palavra):
+        return palavra.startswith(termo) or (len(termo) >= 4 and agente.difflib.SequenceMatcher(None, termo, palavra[:len(termo) + 1]).ratio() >= 0.8)
+    notas = []
+    for f in fornecedores_por_area(CONSOLIDADA.stat().st_mtime).get(area, []):
+        n = sum(any(bate(tm, w) for w in f["palavras"]) for tm in termos)
+        if n: notas.append((n, f["nome"]))
+    if not notas: return []
+    melhor = max(n for n, _ in notas)
+    nomes = sorted(nome for n, nome in notas if n == melhor)
+    return nomes if len(nomes) <= MAX_SUGESTOES else []
+
 # ---------------------------------------------------------------- estado
 ss = st.session_state
-ss.setdefault("noturno", st.query_params.get("tema") == "escuro")
+def tema_do_sistema():
+    """Escuro se o navegador/sistema da pessoa estiver no modo escuro (Streamlit 1.46+; antes disso, claro)."""
+    try: return st.context.theme.type == "dark"
+    except Exception: return False
+
+
+_tema = st.query_params.get("tema")              # escolha manual fica no endereço; sem escolha, segue o sistema
+ss.setdefault("noturno", _tema == "escuro" if _tema in ("escuro", "claro") else tema_do_sistema())
 ss.setdefault("msgs", [])          # {"de": "bot"|"voce", "html"|"texto"}
 ss.setdefault("pendente", "")      # pedido incompleto aguardando complemento
 ss.setdefault("pensando", False)
+ss.setdefault("sugestao", None)
+ss.setdefault("conflito", None)    # {"novo": texto} enquanto pergunta se descarta o pedido em andamento    # {"texto", "opcoes", "decisao"} enquanto espera a pessoa escolher um fornecedor
 if "usuario" not in ss:            # e-mail fica salvo no endereço da página: recarregar não perde o cadastro
     ss.usuario = None
     salvo = st.query_params.get("email")
@@ -220,21 +285,21 @@ u = ss.usuario
 
 
 def sair():
-    ss.usuario, ss.msgs, ss.pendente = None, [], ""
+    ss.usuario, ss.msgs, ss.pendente, ss.sugestao, ss.conflito = None, [], "", None, None
     st.query_params.pop("email", None)
 
 
 # ---------------------------------------------------------------- lateral
 with st.sidebar:
     noturno = st.toggle("🌙 Modo noturno", key="noturno")
-    if noturno: st.query_params["tema"] = "escuro"
-    else: st.query_params.pop("tema", None)
+    if noturno != tema_do_sistema(): st.query_params["tema"] = "escuro" if noturno else "claro"
+    else: st.query_params.pop("tema", None)        # igual ao sistema: volta a acompanhar o sistema
     if u:
         st.markdown(f'<div class="perfil"><div class="av voce">{iniciais(u["nome"])}</div><div><div class="n">{u["nome"]}</div>'
                     f'<div class="s">{u["email"]}</div><span class="tag">{u["area"] or "fora do cadastro"}</span></div></div>', unsafe_allow_html=True)
         c1, c2 = st.columns(2)
         if c1.button("Nova conversa", width="stretch"):
-            ss.msgs = [dict(de="bot", html="Vamos lá! De qual pagamento você precisa do comprovante?")]; ss.pendente = ""
+            ss.msgs = [dict(de="bot", html="Vamos lá! De qual pagamento você precisa do comprovante?")]; ss.pendente = ""; ss.sugestao = None; ss.conflito = None
             st.rerun()
         if c2.button("Trocar e-mail", width="stretch"):
             sair(); st.rerun()
@@ -242,10 +307,10 @@ with st.sidebar:
         st.markdown("**Ainda não identificado**  \nInforme seu e-mail no chat.")
 
     with st.expander("🧪 E-mails para testar"):
-        st.caption("Um por área. A regra: só a área dona do centro de custo recebe o comprovante; folha só RH e Finanças.")
+        st.markdown('<div class="regra-teste">Um por área. A regra: só a área dona do centro de custo recebe o comprovante; folha só RH e Finanças.</div>', unsafe_allow_html=True)
         for _, r in sol.groupby("area").first().reset_index().iterrows():
+            st.markdown(f'<div class="area-email"><b>{r.area}</b> · {r.nome}</div>', unsafe_allow_html=True)
             st.code(r.email, language=None)
-            st.caption(f"{r.nome} · {r.area}")
 
     with st.expander("📊 Resultado nos 8.000 pedidos do case"):
         if PREDICOES.exists():
@@ -297,21 +362,36 @@ def nome_fornecedor(r, texto):
     return ag.nome_por_cnpj.get(cnpj, nome) if cnpj else nome
 
 
-def mensagem(r, texto):
+def mensagem(r, texto, oculto=False):
     """Traduz a decisão do agente numa resposta de conversa."""
+    if oculto:   # pagamento achado só por dia + valor: quem pediu não citou o fornecedor, então não o revelamos
+        return ("Encontrei um pagamento com essa data e esse valor, mas pela nossa política ele não pode ser enviado "
+                "diretamente para você. Já passei seu pedido para o time financeiro, e eles te respondem em breve. 🙂")
     j, forn = r["justificativa"], nome_fornecedor(r, texto)
     de = f" para a <b>{html.escape(forn)}</b>" if forn and forn != "a folha de pagamento" else (" da folha de pagamento" if forn else "")
     if r["acao"] == "enviar":
         return f"Achei! 🎉 Aqui está o comprovante do pagamento{de}:"
     if r["acao"] == "pedir_informacao":
+        tem = ja_informado(texto)
         if "não identifica o fornecedor" in j:
-            return ("Claro, te ajudo com isso! 😊 Só preciso saber <b>qual foi o fornecedor</b>. "
-                    "Se lembrar a data ou o valor, me passa também, que eu encontro mais rápido.")
+            anotado = [(f"a data (<b>{tem['txt_data']}</b>)" if tem["data"] == "dia" else f"o mês (<b>{tem['txt_data']}</b>)")] if tem["data"] else []
+            anotado += [f"o valor (<b>{tem['txt_valor']}</b>)"] if tem["valor"] else []
+            extra = ([] if tem["data"] == "dia" else ["o dia" if tem["data"] else "a data"]) + ([] if tem["valor"] else ["o valor"])
+            h = "Claro, te ajudo com isso! 😊 "
+            if anotado: h += f"Já anotei {' e '.join(anotado)}. "
+            h += "Só preciso saber <b>qual foi o fornecedor</b>."
+            if extra: h += f" Se lembrar {' ou '.join(extra)}, me passa também, que eu encontro mais rápido."
+            return h
         n = len([p for p in r["protocolo"].split(" | ") if p.startswith("PAG")])
         qtd = f"{n} pagamentos" if n and "..." not in r["protocolo"] else "vários pagamentos"
         periodo = " nesse período" if r["protocolo"] else ""
+        if tem["data"] == "dia" and not tem["valor"]: falta = "<b>o valor</b>"
+        elif tem["valor"] and not tem["data"]: falta = "<b>a data</b>"
+        elif tem["valor"]: falta = "<b>a data exata</b>"
+        elif tem["data"] == "mes": falta = "<b>o dia</b> ou <b>o valor</b>"
+        else: falta = "<b>a data</b> ou <b>o valor</b>"
         return (f"Encontrei {qtd}{de}{periodo}, então quero ter certeza de mandar o certo. "
-                "Você lembra <b>a data</b> ou <b>o valor</b> do pagamento?")
+                f"Você lembra {falta} do pagamento?")
     fim = " Já passei seu pedido para o time financeiro, e eles te respondem em breve. 🙂"
     if "não está no cadastro" in j:
         return "Como seu e-mail não está no nosso cadastro, não consigo enviar comprovantes diretamente." + fim
@@ -327,8 +407,25 @@ def mensagem(r, texto):
 
 
 NOMES = {"data": "📅 Data", "valor": "💰 Valor", "protocolo": "🔖 Protocolo"}
-DICA = ('<div class="dica">Formatos que eu entendo:<br>' +
-        "<br>".join(f"{NOMES[k]}: <b>{v}</b>" for k, v in validacao.EXEMPLOS.items()) + "</div>")
+
+
+def dica(sem=()):
+    """Exemplos de formato, sem os campos que a pessoa já informou."""
+    itens = [f"{NOMES[k]}: <b>{v}</b>" for k, v in validacao.EXEMPLOS.items() if k not in sem]
+    return '<div class="dica">Formatos que eu entendo:<br>' + "<br>".join(itens) + "</div>" if itens else ""
+
+
+DICA = dica()
+
+
+def ja_informado(texto):
+    """O que a pessoa já disse no pedido: data ("dia" ou "mes"), valor e protocolo."""
+    corpo = ag.corpo("Chat\n" + texto)
+    d, v = ag.data(corpo, pd.Timestamp.now()), ag.valor(corpo)
+    meses = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
+    txt_d = (d[1].strftime("%d/%m/%Y") if d[0] == "dia" else meses[d[1] - 1]) if d else ""
+    txt_v = (brl(v[1]) if v[0] == "exato" else f"cerca de {v[1]:g} mil".replace(".", ",")) if v else ""
+    return dict(data=d[0] if d else None, valor=bool(v), protocolo=bool(ag.protocolo(corpo)), txt_data=txt_d, txt_valor=txt_v)
 
 
 def pedir_de_novo(probs):
@@ -341,11 +438,12 @@ def pedir_de_novo(probs):
             f'<div class="dica">{exemplos}</div>')
 
 
-def resposta_agente(r, texto):
+def resposta_agente(r, texto, oculto=False):
     rotulo, classe, ic = SELO[r["acao"]]
-    h = f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>{mensagem(r, texto)}</div>'
+    h = f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>{mensagem(r, texto, oculto)}</div>'
     if r["acao"] == "pedir_informacao":
-        h += DICA
+        tem = ja_informado(texto)
+        h += dica([k for k in ("data", "valor", "protocolo") if (tem[k] == "dia" if k == "data" else tem[k])])
     if r["acao"] == "enviar":
         h += recibo(r["protocolo"])
     if r["acao"] != "pedir_informacao":
@@ -377,6 +475,21 @@ def responder(texto):
                 "Já deixei seu e-mail salvo, então nas próximas vezes não precisa informar de novo.<br><br>"
                 "Me conta: de qual pagamento você precisa do comprovante? Pode ser pelo fornecedor, data e valor, ou direto pelo número do protocolo."
                 + DICA)
+    conf, ss.conflito = ss.conflito, None
+    sug_aberta = ss.sugestao
+    if conf:                                      # respondeu se descarta o pedido em andamento
+        if texto == DESCARTAR or re.fullmatch(r"(sim|s|pode|pode descartar|descarta|descartar|quero)[!. ]*", t):
+            ss.pendente, ss.sugestao = "", None
+            return decidir(conf["novo"], conf["novo"])
+        if texto == MANTER or re.fullmatch(r"(n[aã]o|n|mant[eé]m|manter|continuar|continua)[!. ]*", t):
+            return "Certo, continuo com o pedido anterior. 😊 " + resumo_pendente() + " Me passa o que falta para eu encontrar o comprovante."
+    if texto == ENCERRAR or re.fullmatch(INTENCAO_ENCERRAR, t):
+        ss.pendente, ss.sugestao = "", None
+        return f"Combinado, {u['nome'].split()[0]}! Encerrei por aqui. Se precisar de um comprovante, é só chamar. 👋"
+    if texto == OUTRO or re.fullmatch(INTENCAO_OUTRO, t):
+        havia = bool(ss.pendente or sug_aberta)
+        ss.pendente, ss.sugestao = "", None
+        return ("Sem problemas, descartei o pedido anterior. 😊 " if havia else "Claro! 😊 ") + "De qual pagamento você precisa do comprovante agora?"
     if ss.msgs[-2].get("sn") if len(ss.msgs) > 1 else False:
         if re.fullmatch(r"(sim|s|quero|claro|pode ser|preciso)[!. ]*", t):
             return "Ótimo! 😊 De qual pagamento você precisa agora?"
@@ -386,11 +499,138 @@ def responder(texto):
         return "Por nada! 😊 Se precisar de outro comprovante, é só pedir."
     if re.fullmatch(r"(oi+|ol[aá]|e a[ií]|bom dia|boa tarde|boa noite|tudo bem\??)[!,. ]*(tudo bem\??)?[!. ]*", t):
         return f"Oi, {u['nome'].split()[0]}! De qual pagamento você precisa do comprovante?"
+    sug, ss.sugestao = ss.sugestao, None
+    if sug and texto in sug["opcoes"]:            # escolheu um fornecedor sugerido: agora o agente decide com o nome completo
+        return decidir(f'{sug["texto"]} da {texto}')
+    if sug and texto == NENHUM:
+        if sug["decisao"]["acao"] == "escalar":
+            return resposta_agente(sug["decisao"], sug["texto"])
+        ss.pendente = sug["texto"]
+        return "Sem problemas! 😊 Me passa o <b>nome completo do fornecedor</b>, do jeito que aparece na nota, que eu procuro de novo."
     probs = validacao.problemas(texto)
     if probs:                                     # formato não reconhecido: pede de novo, sem perder o pedido anterior
         return pedir_de_novo(probs)
-    completo = (ss.pendente + " " + texto).strip()   # numa linha só: o agente lê a 1ª linha de e-mail como assunto
-    r = ag.decidir(types.SimpleNamespace(id_pedido="CHAT", texto="Chat\n" + completo, area=u["area"], quando=pd.Timestamp.now()))
+    futura = data_futura(texto)
+    if futura:                                    # comprovante só existe de pagamento já feito: pede a data de novo
+        return (f"A data <b>{html.escape(futura)}</b> ainda não chegou. 🤔 Só tenho comprovantes de pagamentos já feitos. "
+                f"Pode conferir a data e me mandar de novo?" + dica(("valor", "protocolo")))
+    pend = ss.pendente or (sug["texto"] if sug else "")
+    if pend and parece_outro_pedido(pend, texto):  # nova data ou novo protocolo: confirma antes de descartar o pedido atual
+        ss.pendente = pend
+        ss.conflito = dict(novo=texto)
+        return ("Parece que este é um comprovante diferente do que estávamos procurando. 🤔 " + resumo_pendente()
+                + "<br>Quer <b>descartar o pedido anterior</b> e procurar este novo?")
+    return decidir((ss.pendente + " " + texto).strip(), texto)   # numa linha só: o agente lê a 1ª linha de e-mail como assunto
+
+
+NENHUM = "Nenhum desses"
+OUTRO, ENCERRAR = "🔄 Procurar outro comprovante", "✖ Encerrar"
+DESCARTAR, MANTER = "Sim, descartar", "Não, continuar"
+INTENCAO_ENCERRAR = (r"(encerrar|encerra|finalizar|finaliza|sair|tchau|at[eé] mais|cancelar|cancela|"
+                     r"esquece|esque[cç]a|deixa pra l[aá]|deixa para l[aá]|n[aã]o preciso mais|pode encerrar)[!. ]*")
+INTENCAO_OUTRO = (r"((quero |preciso de |procurar |buscar |ver )?(um |o )?outro( comprovante| pagamento| pedido)?|"
+                  r"nov[oa] (busca|pedido|comprovante|consulta)|come[cç]ar de novo|recome[cç]ar|mudar de pedido)[!.? ]*")
+
+
+def data_futura(texto):
+    """O trecho de data no futuro que a pessoa digitou (dia depois de hoje, ou ano/mês que ainda não chegou), ou ""."""
+    hoje = pd.Timestamp.now().normalize()
+    s = agente.sem_acento(texto.lower())
+    for m in re.finditer(r"(?<![\d/])(\d{1,2})/(\d{1,2})/(\d{4})(?![\d/])|(\d{4})-(\d{2})-(\d{2})|(?<![\d/])(\d{1,2})/(\d{4})(?![\d/])", s):
+        g = m.groups()
+        try:
+            if g[0]: d = pd.Timestamp(int(g[2]), int(g[1]), int(g[0]))
+            elif g[3]: d = pd.Timestamp(int(g[3]), int(g[4]), int(g[5]))
+            else: d = pd.Timestamp(int(g[7]), int(g[6]), 1)      # mês/ano: futuro se o mês ainda não começou
+        except ValueError:
+            continue
+        if d > hoje: return m.group(0)
+    d = ag.data(ag.corpo("Chat\n" + texto), hoje)                # "20/12", "25 de dezembro": o agente assume o ano atual
+    if d and d[0] == "dia" and pd.Timestamp(d[1]) > hoje:
+        return d[1].strftime("%d/%m/%Y")
+    if d and d[0] == "mes" and d[1] > hoje.month:
+        return ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"][d[1] - 1]
+    return ""
+
+
+def chave_pedido(texto):
+    """Fornecedor, data e protocolo que um texto de pedido cita (para comparar pedidos)."""
+    corpo = ag.corpo("Chat\n" + texto)
+    return dict(cnpj=ag.fornecedor(corpo)[0], data=ag.data(corpo, pd.Timestamp.now()), protocolo=ag.protocolo(corpo))
+
+
+def parece_outro_pedido(pendente, novo):
+    """Nova data que não completa a anterior, ou protocolo diferente / de outro fornecedor."""
+    a, b = chave_pedido(pendente), chave_pedido(novo)
+    if b["protocolo"]:
+        if a["protocolo"]: return b["protocolo"] != a["protocolo"]
+        linha = ag.por_protocolo.get(b["protocolo"])
+        return bool(a["cnpj"]) and linha is not None and ag.base.cnpj_d.iat[linha] != a["cnpj"]
+    if a["data"] and b["data"]:
+        (ta, va), (tb, vb) = a["data"], b["data"]
+        mes = lambda tipo, v: v.month if tipo == "dia" else v
+        if mes(ta, va) != mes(tb, vb): return True          # mês diferente
+        return ta == tb == "dia" and va != vb               # dois dias diferentes; dia dentro do mês informado completa
+    return False
+
+
+def resumo_pendente():
+    """Uma linha com o que já foi informado no pedido em andamento."""
+    pend = ss.pendente
+    if not pend: return ""
+    k, tem = chave_pedido(pend), ja_informado(pend)
+    partes = []
+    if k["cnpj"]: partes.append("a folha de pagamento" if k["cnpj"] == "folha" else html.escape(ag.nome_por_cnpj.get(k["cnpj"], "")))
+    if k["protocolo"]: partes.append(f"protocolo {k['protocolo']}")
+    if tem["txt_data"]: partes.append(tem["txt_data"])
+    if tem["txt_valor"]: partes.append(tem["txt_valor"])
+    return f"O pedido anterior era: <b>{' · '.join(p for p in partes if p) or html.escape(pend)}</b>." if partes or pend else ""
+
+
+def pagamento_por_data_e_valor(completo):
+    """Sem fornecedor no pedido, mas com dia e valor exatos: o pagamento, se só um bater com os dois. Sem aproximação."""
+    corpo = ag.corpo("Chat\n" + completo)
+    d, v = ag.data(corpo, pd.Timestamp.now()), ag.valor(corpo)
+    if not (d and d[0] == "dia" and v and v[0] == "exato"): return None
+    b = ag.base
+    c = b[(b.data.dt.date == d[1]) & ((b.valor - v[1]).abs() < 0.005)]
+    if len(c) != 1: return None
+    p = c.iloc[0]
+    citado = ag.fornecedor(corpo)[1]   # se a pessoa citou um nome ("Horizonte"), ele tem que estar no nome do pagamento achado
+    if citado:
+        nome = agente.t.norm(ag.nome_por_cnpj.get(p.cnpj_d, p.favorecido)).split()
+        if not all(any(w.startswith(x) for w in nome) for x in agente.t.norm(citado).split() if x not in IGNORAR):
+            return None
+    return p
+
+
+def consultar(completo):
+    return ag.decidir(types.SimpleNamespace(id_pedido="CHAT", texto="Chat\n" + completo, area=u["area"], quando=pd.Timestamp.now()))
+
+
+def decidir(completo, ultima=""):
+    """Pede a decisão ao agente; se ele não reconheceu o fornecedor, o chat tenta achar pelo dia + valor
+    ou sugere nomes antes de seguir."""
+    r = consultar(completo)
+    corpo = ag.corpo("Chat\n" + completo)
+    if ag.fornecedor(corpo)[0] is None and not ag.protocolo(corpo):
+        p = pagamento_por_data_e_valor(completo)
+        if p is not None:   # o agente decide com o nome do fornecedor do pagamento encontrado: todas as regras valem
+            nome = "folha de pagamento" if p.folha else ag.nome_por_cnpj.get(p.cnpj_d, p.favorecido)
+            r2 = consultar(f"{completo} da {nome}")
+            if r2["acao"] == "enviar" and r2["protocolo"] == p.protocolo:
+                ss.pendente = ""
+                return resposta_agente(r2, f"{completo} da {nome}")
+            if r2["acao"] == "escalar":   # não é da área (ou exige conferência): escala sem revelar de quem é o pagamento
+                ss.pendente = ""
+                return resposta_agente(r2, completo, oculto=True)
+        opcoes = sugerir_fornecedores(completo, u["area"]) or sugerir_fornecedores(ultima, u["area"])
+        if opcoes:
+            ss.pendente = ""
+            ss.sugestao = dict(texto=completo, opcoes=opcoes, decisao=r)
+            rotulo, classe, ic = SELO["pedir_informacao"]
+            return (f'<div class="selo {classe}"><b>{ic}</b>{rotulo}</div><div>Não encontrei um fornecedor com exatamente esse nome. 🤔 '
+                    f'Você quis dizer {"este" if len(opcoes) == 1 else "um destes"}?</div>')
     ss.pendente = completo if r["acao"] == "pedir_informacao" else ""
     return resposta_agente(r, completo)
 
@@ -400,6 +640,33 @@ sigla = iniciais(u["nome"]) if u else "?"
 for m in ss.msgs:
     if m["de"] == "bot": balao_bot(m["html"])
     else: balao_voce(m["texto"], sigla)
+
+# botões em 3 áreas fixas, criadas sempre: enquanto o assistente responde elas ficam vazias,
+# então os botões da resposta anterior não continuam na tela
+clique = None
+zona_sug, zona_acoes, zona_sn = st.empty(), st.empty(), st.empty()
+livre = not ss.pensando
+if ss.sugestao and livre and not ss.msgs[-1].get("sn"):
+    with zona_sug.container():
+        _, col = st.columns([0.45, 6])
+        with col:
+            for i, nome in enumerate(ss.sugestao["opcoes"] + [NENHUM]):
+                if st.button(nome, key=f"forn{len(ss.msgs)}_{i}", type="primary" if nome != NENHUM else "secondary"): clique = nome
+if ss.conflito and livre:
+    with zona_acoes.container():
+        _, c1, c2, _ = st.columns([0.45, 1.4, 1.4, 4])
+        if c1.button(DESCARTAR, key=f"desc{len(ss.msgs)}", type="primary", width="stretch"): clique = DESCARTAR
+        if c2.button(MANTER, key=f"mant{len(ss.msgs)}", width="stretch"): clique = MANTER
+elif (ss.pendente or ss.sugestao) and livre and not ss.msgs[-1].get("sn"):
+    with zona_acoes.container():
+        _, c1, c2, _ = st.columns([0.45, 2.2, 1.2, 3])     # pedido em andamento: dá para trocar de comprovante ou encerrar
+        if c1.button(OUTRO, key=f"outro{len(ss.msgs)}", width="stretch"): clique = OUTRO
+        if c2.button(ENCERRAR, key=f"fim{len(ss.msgs)}", width="stretch"): clique = ENCERRAR
+if ss.msgs[-1].get("sn") and livre:
+    with zona_sn.container():
+        _, c1, c2, _ = st.columns([0.45, 1, 1, 5])
+        if c1.button("Sim", key=f"sim{len(ss.msgs)}", type="primary", width="stretch"): clique = "Sim"
+        if c2.button("Não", key=f"nao{len(ss.msgs)}", width="stretch"): clique = "Não"
 
 if ss.pensando:
     espera = st.empty()
@@ -421,13 +688,7 @@ if ss.pensando:
     ss.pensando = False
     st.rerun()
 
-clique = None
-if ss.msgs[-1].get("sn") and not ss.pensando:
-    _, c1, c2, _ = st.columns([0.45, 1, 1, 5])
-    if c1.button("Sim", key=f"sim{len(ss.msgs)}", type="primary", width="stretch"): clique = "Sim"
-    if c2.button("Não", key=f"nao{len(ss.msgs)}", width="stretch"): clique = "Não"
-
-texto = st.chat_input("Digite seu e-mail para começar..." if not u else "Escreva seu pedido...")
+texto = st.chat_input("Digite seu e-mail para começar..." if not u else "Escreva seu pedido...", key="entrada")
 texto = texto or clique
 if texto:
     ss.msgs.append(dict(de="voce", texto=texto))
